@@ -12,6 +12,15 @@ import {
   type Step,
   type Target,
 } from './film.ts'
+import { isPhone } from './phone/app.ts'
+import { phonePerformer } from './phone/perform.ts'
+import {
+  NeedsDecision,
+  type Device,
+  type Performer,
+  type Recording,
+  type Trace,
+} from './performer.ts'
 import { watch } from './settle.ts'
 import { decide, fingerprint, rank } from './similo.ts'
 import { launchBrowser } from './tools.ts'
@@ -37,18 +46,21 @@ export interface Footage {
   highlights: { step: number; at: number; until: number; box: number[] }[]
   steps?: { at: number }[]
   viewport: { width: number; height: number }
+  // Only for a take of a phone: what it was, and when a finger was on its screen.
+  device?: Device
+  touches?: { from: number; to: number }[]
   end: number
   warnings: string[]
 }
 
-export class NeedsDecision extends Error {}
+export { NeedsDecision }
 
 export async function rehearse(film: Film, dir: string, config: Config): Promise<Rehearsal> {
   const stills: Rehearsal['stills'] = []
   const { warnings } = await perform(film, dir, config, {
-    still: async (page, step, index) => {
+    still: async (performer, step, index) => {
       const file = join(dir, `${String(index).padStart(2, '0')}.png`)
-      await page.screenshot({ path: file })
+      await performer.still(file)
       stills.push({ step, file })
     },
   })
@@ -63,36 +75,19 @@ export async function shoot(
   dir: string,
   config: Config,
 ): Promise<Footage> {
-  await mkdir(join(dir, 'frames'), { recursive: true })
-  const frames: Footage['frames'] = []
-  const writes: Promise<void>[] = []
-  let started = 0
-  let end = 0
   const starts: number[] = []
-  const { warnings, trail, keys, lines, addresses, highlights } = await perform(film, dir, config, {
-    camera: async (page) => {
-      started = performance.now()
-      const session = await page.context().newCDPSession(page)
-      session.on('Page.screencastFrame', (event) => {
-        void session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {})
-        const file = join('frames', `${String(frames.length).padStart(6, '0')}.jpg`)
-        frames.push({ file, at: (performance.now() - started) / 1000 })
-        writes.push(writeFile(join(dir, file), Buffer.from(event.data, 'base64')))
-      })
-      await session.send('Page.startScreencast', {
-        format: 'jpeg',
-        quality: 90,
-        maxWidth: config.window.width,
-        maxHeight: config.window.height,
-      })
-      return async () => {
-        end = (performance.now() - started) / 1000
-        await session.send('Page.stopScreencast')
-      }
+  let recording: Recording | undefined
+  let filmed: Awaited<ReturnType<Recording['stop']>> | undefined
+  const { performer, warnings, lines, highlights } = await perform(film, dir, config, {
+    camera: async (performer) => {
+      recording = await performer.record(dir)
+      return async () => void (filmed = await recording?.stop())
     },
     step: () => void starts.push(performance.now()),
   })
-  await Promise.all(writes)
+  if (!recording || !filmed) throw new Error('Nothing was filmed.')
+  const { started } = recording
+  const { trail, keys, addresses, touches, device, viewport } = performer
   const since = (t: number) => Math.max(0, (t - started) / 1000)
   const first = trail.findLastIndex((m) => m.t <= started)
   const pointer = trail.slice(Math.max(0, first)).map((m) => ({ at: since(m.t), x: m.x, y: m.y }))
@@ -102,8 +97,10 @@ export async function shoot(
   const footage: Footage = {
     film,
     source,
-    viewport: { width: config.window.width, height: config.window.height },
-    frames,
+    viewport,
+    ...(device ? { device } : {}),
+    ...(touches ? { touches: touches.map((t) => ({ from: since(t.from), to: since(t.to) })) } : {}),
+    frames: filmed.frames,
     pointer,
     clicks,
     keys: keys.filter((k) => k.t >= started).map((k) => ({ at: since(k.t), key: k.key })),
@@ -118,7 +115,7 @@ export async function shoot(
       .map((a) => ({ at: since(a.t), url: a.url })),
     highlights: highlights.map((h) => ({ ...h, at: since(h.at), until: since(h.until) })),
     steps: starts.map((t) => ({ at: since(t) })),
-    end,
+    end: filmed.end,
     warnings,
   }
   await writeFile(join(dir, 'footage.json'), JSON.stringify(footage, null, 2))
@@ -126,8 +123,8 @@ export async function shoot(
 }
 
 interface Watchers {
-  camera?: (page: Page) => Promise<() => Promise<void>>
-  still?: (page: Page, step: string, index: number) => Promise<void>
+  camera?: (performer: Performer) => Promise<() => Promise<void>>
+  still?: (performer: Performer, step: string, index: number) => Promise<void>
   step?: () => void
 }
 
@@ -137,11 +134,9 @@ async function perform(
   config: Config,
   watchers: Watchers,
 ): Promise<{
+  performer: Performer
   warnings: string[]
-  trail: Hand['trail']
-  keys: Hand['keys']
   lines: Footage['lines']
-  addresses: { t: number; url: string }[]
   highlights: Footage['highlights']
 }> {
   await mkdir(dir, { recursive: true })
@@ -149,21 +144,11 @@ async function perform(
     film.steps.flatMap((s) => (s.say ? [s.say] : [])),
     config.voice,
   )
-  const browser = await launchBrowser()
+  const performer = await (isPhone(film.app) ? phonePerformer : browserPerformer)(film, config)
   try {
-    const { width, height } = config.window
-    const page = await browser.newPage({ viewport: { width, height } })
-    const settler = watch(page)
-    const addresses: { t: number; url: string }[] = []
-    page.on('framenavigated', (frame) => {
-      if (frame === page.mainFrame()) addresses.push({ t: performance.now(), url: frame.url() })
-    })
-    await page.goto(film.app)
-    const hand = new Hand(page)
-    await hand.rest(width / 2, height / 2)
-    await settler.settled({ beat: 400 })
-    const stopCamera = await watchers.camera?.(page)
-    await watchers.still?.(page, 'the opening screen', 0)
+    const { cue } = performer
+    const stopCamera = await watchers.camera?.(performer)
+    await watchers.still?.(performer, 'the opening screen', 0)
 
     const warnings: string[] = []
     const highlights: Footage['highlights'] = []
@@ -172,8 +157,7 @@ async function perform(
     for (const [index, step] of film.steps.entries()) {
       watchers.step?.()
       const label = `Step ${index + 1} (${describeStep(step)})`
-      const finder: Finder = (target) =>
-        find(page, target, config, (warning) => warnings.push(`${label}: ${warning}`))
+      const note = (warning: string) => void warnings.push(`${label}: ${warning}`)
       try {
         if (step.say) {
           const said = spoken.get(step.say)
@@ -181,66 +165,141 @@ async function perform(
           line = { spoken: said, at: performance.now() }
           lines.push({ at: line.at, file: said.file, text: said.text })
         }
-        hand.due = undefined
+        cue.due = undefined
         if (step.on) {
           if (!line) throw new Error(`"on" needs a line: give this step or one before it "say".`)
           const word = wordAt(line.spoken, step.on)
           if (word === undefined) throw new Error(`"${step.on}" isn't in "${line.spoken.text}".`)
-          hand.due = line.at + word * 1000
+          cue.due = line.at + word * 1000
         }
-        hand.landed = undefined
+        cue.landed = undefined
         const next = film.steps[index + 1]
-        hand.passing =
+        cue.passing =
           'hover' in step && step.seconds === undefined && !step.highlight && pointing(next)
-        const lit = step.highlight ? await highlightOn(page, step, finder) : undefined
-        hand.notBefore = lit ? lit.at + ZOOM_MS : 0
-        await settler.mark()
-        await act(page, hand, film.app, step, finder)
-        if (hand.due !== undefined && step.on && hand.landed !== undefined) {
-          const late = (hand.landed - hand.due) / 1000
+        const lit = step.highlight ? await highlightOn(performer, step, note) : undefined
+        cue.notBefore = lit ? lit.at + ZOOM_MS : 0
+        await performer.mark()
+        await performer.act(step, note)
+        if (cue.due !== undefined && step.on && cue.landed !== undefined) {
+          const late = (cue.landed - cue.due) / 1000
           if (late > 0.2) {
             warnings.push(
               `${label}: landed ${late.toFixed(1)}s after "${step.on}" was said. Give it more words before it, or less to do before it.`,
             )
           }
         }
-        hand.due = undefined
+        cue.due = undefined
         const carriesOn = Boolean(line && next?.on && !next.say)
         const rest = film.steps.slice(index + 1)
         const nextLine = rest.findIndex((later) => later.say)
         const keepsLine = Boolean(
           line && rest.slice(0, nextLine === -1 ? undefined : nextLine).some((later) => later.on),
         )
-        const settled = hand.passing
+        const settled = cue.passing
           ? { settled: true, waitingOn: [] }
-          : await settler.settled({ beat: carriesOn ? 0 : 400 })
+          : await performer.settled({ beat: carriesOn ? 0 : 400 })
         if (!settled.settled) {
           warnings.push(
             `${label}: went on before the page settled (${settled.waitingOn.join(', ')}).`,
           )
         }
-        await watchers.still?.(page, label, index + 1)
+        await watchers.still?.(performer, label, index + 1)
         if (lit) {
-          await page.waitForTimeout((step.highlight?.seconds ?? 2) * 1000)
+          await performer.wait((step.highlight?.seconds ?? 2) * 1000)
           highlights.push({ step: index, ...lit, until: performance.now() })
         }
         if (line && !keepsLine) {
           const left = line.at + line.spoken.seconds * 1000 + 350 - performance.now()
-          if (left > 0) await page.waitForTimeout(left)
+          if (left > 0) await performer.wait(left)
           line = undefined
         }
       } catch (error) {
         const failed = join(dir, 'failed.png')
-        await page.screenshot({ path: failed }).catch(() => {})
+        await performer.still(failed).catch(() => {})
         const why = error instanceof Error ? error.message : String(error)
         const Failure = error instanceof NeedsDecision ? NeedsDecision : Error
         throw new Failure(`${label} failed: ${why}\nThe screen is in ${failed}`)
       }
     }
     await stopCamera?.()
-    return { warnings, trail: hand.trail, keys: hand.keys, lines, addresses, highlights }
+    return { performer, warnings, lines, highlights }
   } finally {
+    await performer.close()
+  }
+}
+
+async function browserPerformer(film: Film, config: Config): Promise<Performer> {
+  const browser = await launchBrowser()
+  try {
+    const { width, height } = config.window
+    const page = await browser.newPage({ viewport: { width, height } })
+    const settler = watch(page)
+    const addresses: Trace['addresses'] = []
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) addresses.push({ t: performance.now(), url: frame.url() })
+    })
+    await page.goto(film.app)
+    const hand = new Hand(page)
+    await hand.rest(width / 2, height / 2)
+    await settler.settled({ beat: 400 })
+    const finder =
+      (note: (warning: string) => void): Finder =>
+      (target) =>
+        find(page, target, config, note)
+    return {
+      viewport: { width, height },
+      cue: hand,
+      trail: hand.trail,
+      keys: hand.keys,
+      addresses,
+      mark: () => settler.mark(),
+      settled: (options) => settler.settled(options),
+      act: (step, note) => act(page, hand, film.app, step, finder(note)),
+      boxOf: async (step, note) => {
+        const target = stepTarget(step)
+        if (!target)
+          throw new Error('Its highlight needs a box: the step has no element to point at.')
+        const bounds = await (await finder(note)(target)).boundingBox()
+        if (!bounds) throw new Error('The element to highlight has no size on screen.')
+        return [bounds.x, bounds.y, bounds.width, bounds.height]
+      },
+      still: async (file) => void (await page.screenshot({ path: file })),
+      wait: (ms) => page.waitForTimeout(ms),
+      record: (dir) => record(page, dir, config),
+      close: () => browser.close(),
+    }
+  } catch (error) {
     await browser.close()
+    throw error
+  }
+}
+
+async function record(page: Page, dir: string, config: Config): Promise<Recording> {
+  await mkdir(join(dir, 'frames'), { recursive: true })
+  const frames: Footage['frames'] = []
+  const writes: Promise<void>[] = []
+  const started = performance.now()
+  const session = await page.context().newCDPSession(page)
+  session.on('Page.screencastFrame', (event) => {
+    void session.send('Page.screencastFrameAck', { sessionId: event.sessionId }).catch(() => {})
+    const file = join('frames', `${String(frames.length).padStart(6, '0')}.jpg`)
+    frames.push({ file, at: (performance.now() - started) / 1000 })
+    writes.push(writeFile(join(dir, file), Buffer.from(event.data, 'base64')))
+  })
+  await session.send('Page.startScreencast', {
+    format: 'jpeg',
+    quality: 90,
+    maxWidth: config.window.width,
+    maxHeight: config.window.height,
+  })
+  return {
+    started,
+    stop: async () => {
+      const end = (performance.now() - started) / 1000
+      await session.send('Page.stopScreencast')
+      await Promise.all(writes)
+      return { frames, end }
+    },
   }
 }
 
@@ -292,7 +351,7 @@ export async function act(
   } else if ('drag' in step) {
     const from = await find(step.drag)
     const to = await find(step.to)
-    await hand.drag(from, step.at, to, step.toAt)
+    await hand.drag(from, step.at, to, step.toAt, step.hold)
   } else if ('scroll' in step) {
     if (step.in) await hand.reach(await find(step.in))
     const pixels = step.pixels ?? 600
@@ -313,19 +372,11 @@ export async function act(
 }
 
 async function highlightOn(
-  page: Page,
+  performer: Performer,
   step: Step,
-  find: Finder,
+  note: (warning: string) => void,
 ): Promise<{ at: number; box: number[] }> {
-  const given = step.highlight?.box
-  const target = stepTarget(step)
-  let box = given
-  if (!box) {
-    if (!target) throw new Error('Its highlight needs a box: the step has no element to point at.')
-    const bounds = await (await find(target)).boundingBox()
-    if (!bounds) throw new Error('The element to highlight has no size on screen.')
-    box = [bounds.x, bounds.y, bounds.width, bounds.height]
-  }
+  const box = step.highlight?.box ?? (await performer.boxOf(step, note))
   return { at: performance.now(), box }
 }
 
@@ -379,6 +430,8 @@ export async function find(
   config: Config,
   note: (warning: string) => void,
 ): Promise<Locator> {
+  if ('phone' in target)
+    throw new Error('It was pinned on a phone. Explore it again in the browser.')
   const locator =
     'selector' in target
       ? page.locator(target.selector)
@@ -539,6 +592,7 @@ export class Hand {
       at?: Point | undefined
       double?: boolean | undefined
       right?: boolean | undefined
+      hold?: number | undefined
       modifiers?: Key[] | undefined
     } = {},
   ): Promise<void> {
@@ -555,7 +609,8 @@ export class Hand {
         await this.page.mouse.down({ button, clickCount })
         if (!this.quick)
           this.trail.push({ t: performance.now(), x: this.x, y: this.y, click: true })
-        await this.pause(80)
+        if (how.hold) await this.page.waitForTimeout(how.hold * 1000)
+        else await this.pause(80)
         await this.page.mouse.up({ button, clickCount })
         if (clickCount < presses) await this.pause(60)
       }
@@ -570,6 +625,7 @@ export class Hand {
     at: Point | undefined,
     to: Locator,
     toAt: Point | undefined,
+    hold?: number,
   ): Promise<void> {
     const start = await this.reach(from, at)
     const end = await spotOn(to, toAt)
@@ -578,7 +634,7 @@ export class Hand {
     await this.onTime()
     const mouse = this.page.mouse
     await mouse.down()
-    await this.page.waitForTimeout(this.quick ? 80 : 150)
+    await this.page.waitForTimeout(hold ? hold * 1000 : this.quick ? 80 : 150)
     const distance = Math.hypot(end.x - start.x, end.y - start.y)
     const ms = this.quick ? 400 : Math.min(1400, 450 + distance * 0.7)
     const began = performance.now()

@@ -29,6 +29,7 @@
   },
   "files": [
     "dist",
+    "ios",
     "skills",
     "library",
     "studio"

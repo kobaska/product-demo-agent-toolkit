@@ -9,6 +9,7 @@ const CURSORS = {
   lime: '#b6f24f',
   macos: 'linear-gradient(135deg,#000 50%,#fff 50%)',
 }
+const TOUCH = 'radial-gradient(circle,#8e8e96 52%,#fff 56%,#fff 66%,#d4d4d8 70%)'
 
 type Patch = Partial<Omit<PageSettings, 'cursor'>> & { cursor?: Partial<PageSettings['cursor']> }
 
@@ -18,7 +19,12 @@ export interface Settings {
   setMusic(music: PageSettings['music']): void
 }
 
-export function createSettings(state: StudioState, player: Player, timeline: Timeline): Settings {
+export function createSettings(
+  state: StudioState,
+  player: Player,
+  timeline: Timeline,
+  restart: () => void,
+): Settings {
   const { owned } = state
   let look = state.look
 
@@ -54,7 +60,7 @@ export function createSettings(state: StudioState, player: Player, timeline: Tim
   }
 
   const visual = (l: PageSettings) =>
-    JSON.stringify([l.backdrop, l.display, l.fill, l.x, l.y, l.cursor])
+    JSON.stringify([l.backdrop, l.shape, l.display, l.fill, l.x, l.y, l.cursor])
   let shown = visual(look)
   let edits = 0
   const save = async () => {
@@ -65,6 +71,8 @@ export function createSettings(state: StudioState, player: Player, timeline: Tim
     // A newer edit is on its way; this older reply would undo it.
     if (edit !== edits) return
     look = saved
+    // The page is laid out around the video's shape, so it starts again with the new one.
+    if (look.shape !== state.look.shape) return restart()
     render()
     if (visual(look) !== shown) {
       shown = visual(look)
@@ -106,14 +114,20 @@ export function createSettings(state: StudioState, player: Player, timeline: Tim
   const flatPicker = flatTile.querySelector('input')!
   flatPicker.oninput = () => change({ backdrop: flatPicker.value })
 
-  for (const name of ['none', 'browser']) {
+  for (const name of ['landscape', 'portrait', 'square']) {
+    make($('shape'), name, 'button', (b) => {
+      b.textContent = pretty(name)
+      b.onclick = () => change({ shape: name })
+    })
+  }
+  for (const name of ['none', state.phone ? 'phone' : 'browser']) {
     make($('display'), name, 'button', (b) => {
-      b.textContent = name === 'none' ? 'None' : 'Browser'
+      b.textContent = pretty(name)
       b.onclick = () => change({ display: name })
     })
   }
 
-  for (const [name, fill] of Object.entries(CURSORS)) {
+  for (const [name, fill] of Object.entries(state.phone ? { touch: TOUCH, ...CURSORS } : CURSORS)) {
     make($('cursor'), name, 'button', (b) => {
       b.style.background = fill
       b.onclick = () => change({ cursor: { style: name } })
@@ -168,6 +182,8 @@ export function createSettings(state: StudioState, player: Player, timeline: Tim
     const flat = look.backdrop.startsWith('#')
     pressed(flatTile, flat)
     if (flat) flatPicker.value = look.backdrop
+    for (const b of document.querySelectorAll<HTMLElement>('#shape button'))
+      pressed(b, b.dataset.name === look.shape)
     for (const b of document.querySelectorAll<HTMLElement>('#display button'))
       pressed(b, b.dataset.name === look.display)
 

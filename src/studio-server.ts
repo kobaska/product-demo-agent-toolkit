@@ -11,6 +11,7 @@ import {
   BACKDROPS,
   CURSORS,
   DISPLAYS,
+  SHAPES,
   MUSIC,
   cursorSizeSchema,
   fillSchema,
@@ -42,7 +43,7 @@ import {
   writePlan,
 } from './cut/edits.ts'
 import { convertExport } from './cut/export.ts'
-import { CANVAS, stageFiles, type Look } from './cut/stage.ts'
+import { canvasOf, stageFiles, type Look } from './cut/stage.ts'
 import { timelineOf } from './cut/timeline.ts'
 import type {
   Agent,
@@ -87,6 +88,7 @@ function fromConfig(config: Config, was: Own = {}) {
   const settings: Settings = {
     backdrop: config.backdrop,
     cursor: config.cursor,
+    shape: config.shape,
     display: config.display,
     window: config.window,
     music: config.music,
@@ -275,7 +277,8 @@ export async function studio(
           stems: audible(),
           stemGain: STEM_GAIN,
           limit: LIMIT,
-          canvas: CANVAS,
+          canvas: canvasOf(settings),
+          phone: Boolean(footage.device),
           timeline: timelineOf(recorded, film, edits, holds),
         }
         return send(200, 'application/json', JSON.stringify(state))
@@ -629,6 +632,7 @@ function toPage(settings: Settings): PageSettings {
   const { cursor, music } = settings
   return {
     backdrop: own(settings.backdrop) ? 'own' : settings.backdrop,
+    shape: settings.shape ?? 'landscape',
     display: settings.display,
     fill: settings.window.fill,
     x: settings.window.x,
@@ -671,10 +675,11 @@ function pageSchema(mine: Own) {
   return z
     .strictObject({
       backdrop: choice('backdrop', BACKDROPS, mine.backdrop, HEX),
+      shape: z.enum(SHAPES),
       display: z.enum(DISPLAYS),
       fill: fillSchema.transform((fill) => Math.round(fill * 100) / 100),
-      x: z.number().int().min(-CANVAS.width).max(CANVAS.width).nullable(),
-      y: z.number().int().min(-CANVAS.height).max(CANVAS.height).nullable(),
+      x: z.number().int().min(-1920).max(1920).nullable(),
+      y: z.number().int().min(-1920).max(1920).nullable(),
       cursor: z
         .strictObject({
           style: choice('cursor', CURSORS, mine.cursor, HEX),
@@ -703,14 +708,18 @@ export function fromPage(raw: unknown, was: Settings, mine: Own): Settings {
   const page = pageSchema(mine).parse(raw)
   const style = page.cursor?.style ?? was.cursor.style
   const label = page.cursor?.label ?? was.cursor.label
+  // Where it was put in one shape could be off the edge of another.
+  const at: { x?: number | undefined; y?: number | undefined } =
+    page.shape !== undefined && page.shape !== was.shape ? {} : was.window
   return {
     window: {
       ...was.window,
       fill: page.fill ?? was.window.fill,
-      x: page.x === undefined ? was.window.x : (page.x ?? undefined),
-      y: page.y === undefined ? was.window.y : (page.y ?? undefined),
+      x: page.x === undefined ? at.x : (page.x ?? undefined),
+      y: page.y === undefined ? at.y : (page.y ?? undefined),
     },
     backdrop: page.backdrop ?? was.backdrop,
+    shape: page.shape ?? was.shape,
     display: page.display ?? was.display,
     cursor: {
       style,

@@ -9,6 +9,8 @@ import type { Locator, Page } from 'playwright-core'
 import { readConfig } from './config.ts'
 import { findDrawn, type Drawn } from './drawn.ts'
 import { describeStep, KEYS, type Key, type Point, type Step, type Target } from './film.ts'
+import { isPhone } from './phone/app.ts'
+import { explorePhone } from './phone/explore.ts'
 import { logFile, readLog, startLog, useLogDir, writeLog } from './log.ts'
 import { act, find, Hand, type Finder } from './perform.ts'
 import { watch } from './settle.ts'
@@ -42,13 +44,21 @@ export async function explore(url: string): Promise<string> {
     throw new Error(
       'Could not find the product-demo-agent-toolkit script to start the browser with.',
     )
-  spawn(process.execPath, [script, '__serve', DIR, url], {
+  const server = spawn(process.execPath, [script, '__serve', DIR, url], {
     detached: true,
     stdio: ['ignore', log, log],
-  }).unref()
+  })
+  let stopped = false
+  server.once('exit', () => (stopped = true))
+  server.unref()
   for (let waited = 0; !existsSync(SESSION); waited += 200) {
-    if (waited > 60_000)
-      throw new Error(`The browser didn't start. See ${join(DIR, 'browser.log')}.`)
+    // A simulator just started can take minutes to run its first test, and the runner is built once.
+    if (waited > (isPhone(url) ? 300_000 : 60_000))
+      throw new Error(
+        `${isPhone(url) ? 'The session on the simulator' : 'The browser'} didn't start. See ${join(DIR, 'browser.log')}.`,
+      )
+    if (stopped)
+      throw new Error((await readFile(join(DIR, 'browser.log'), 'utf8')).trim() || 'It stopped.')
     await new Promise((done) => setTimeout(done, 200))
   }
   return send('look', [])
@@ -78,7 +88,14 @@ export async function send(command: string, args: string[]): Promise<string> {
   return text
 }
 
-export async function serve(url: string): Promise<void> {
+export type Commands = Record<string, (args: string[]) => Promise<string>>
+
+export interface Explorer {
+  commands: Commands
+  close(): Promise<void>
+}
+
+async function exploreBrowser(url: string): Promise<Explorer> {
   const config = await readConfig()
   const browser = await launchBrowser()
   const viewport = { width: config.window.width, height: config.window.height }
@@ -102,15 +119,6 @@ export async function serve(url: string): Promise<void> {
     const y = where ? thing.y + thing.height * where.y : thing.grip.y
     return aim(page, `${Math.round(x)},${Math.round(y)}`)
   }
-  let idle = setTimeout(() => void stop(), IDLE_MS)
-
-  const stop = async () => {
-    await rm(SESSION, { force: true })
-    await browser.close()
-    process.exit(0)
-  }
-
-  await startLog(url)
   const address = () => {
     const now = new URL(page.url())
     return `${now.pathname}${now.search}${now.hash}`
@@ -146,7 +154,7 @@ export async function serve(url: string): Promise<void> {
     }
   }
 
-  const commands: Record<string, (args: string[]) => Promise<string>> = {
+  const commands: Commands = {
     look: async ([flag]) => {
       looks++
       const shot = join(DIR, `look-${looks}.png`)
@@ -182,6 +190,7 @@ export async function serve(url: string): Promise<void> {
           at: { type: 'string' },
           double: { type: 'boolean' },
           right: { type: 'boolean' },
+          hold: { type: 'string' },
           with: { type: 'string' },
         },
       })
@@ -192,6 +201,7 @@ export async function serve(url: string): Promise<void> {
         ...(aimed.at ? { at: aimed.at } : {}),
         ...(values.double ? { double: true } : {}),
         ...(values.right ? { right: true } : {}),
+        ...(values.hold ? { hold: Number(values.hold) } : {}),
         ...(modifiers.length ? { modifiers } : {}),
       }
       return logged(step, `${describeStep(step)}.`, [aimed])
@@ -323,10 +333,27 @@ export async function serve(url: string): Promise<void> {
       }
       return `Marked step ${last.n} (${describeStep(last.step)}) undone and replayed the ${path.length} steps before it. The screen is as it was before it; run look.`
     },
+  }
+  return { commands, close: () => browser.close() }
+}
+
+export async function serve(url: string): Promise<void> {
+  const explorer = await (isPhone(url) ? explorePhone(url, DIR) : exploreBrowser(url))
+  await startLog(url)
+  let idle = setTimeout(() => void stop(), IDLE_MS)
+
+  const stop = async () => {
+    await rm(SESSION, { force: true })
+    await explorer.close()
+    process.exit(0)
+  }
+
+  const commands: Commands = {
+    ...explorer.commands,
     end: async () => {
       const log = await readLog()
       setTimeout(() => void stop(), 100)
-      return `Closed the browser. The log, with ${log.entries.length} steps, is ${logFile()}: write the video's film.json, beside it, from it.`
+      return `Closed ${isPhone(url) ? 'the session on the simulator' : 'the browser'}. The log, with ${log.entries.length} steps, is ${logFile()}: write the video's film.json, beside it, from it.`
     },
   }
 
@@ -425,7 +452,7 @@ async function aim(page: Page, name: string | undefined, at?: string): Promise<A
   }
 }
 
-function fractions(at: string): Point {
+export function fractions(at: string): Point {
   const [x, y] = at.split(',').map(Number)
   if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y))
     throw new Error('--at takes fractions of the element, like 0.9,0.5 for near its right edge.')

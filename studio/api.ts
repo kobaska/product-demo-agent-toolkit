@@ -2,6 +2,7 @@ import type { Hold, Span } from './time.ts'
 
 export interface PageSettings {
   backdrop: string
+  shape: string
   display: string
   fill: number
   x?: number | null | undefined
@@ -47,7 +48,7 @@ export interface TimelineData {
   holds: ShownCover[]
 }
 
-// No background is the backdrop; size is the title's, in pixels of the 1920x1080 video.
+// No background is the backdrop; size is the title's, in pixels of the video.
 export interface CoverStyle {
   colour?: string | undefined
   background?: string | undefined
@@ -103,6 +104,8 @@ export interface StudioState {
   stemGain: number
   limit: number
   canvas: { width: number; height: number }
+  // The take is of a phone.
+  phone: boolean
   timeline: TimelineData
 }
 
@@ -128,6 +131,8 @@ export interface StageData {
   frames: { file: string; at: number }[]
   pointer: { at: number; x: number; y: number }[]
   clicks: { at: number; x: number; y: number }[]
+  // When a finger was on a phone's screen: its dot only shows then.
+  touches?: { from: number; to: number }[]
   highlights: Highlighted[]
   addresses: { at: number; label: string }[]
   title: string

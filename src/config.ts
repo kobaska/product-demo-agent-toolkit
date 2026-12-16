@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { z } from 'zod'
 import { HOME } from './home.ts'
@@ -30,10 +30,19 @@ export const BACKDROPS = [
   'peach-dawn',
 ] as const
 
-export const DISPLAYS = ['none', 'browser'] as const
+export const DISPLAYS = ['none', 'browser', 'phone'] as const
 export type Display = (typeof DISPLAYS)[number]
 
-export const CURSORS = ['black', 'pink', 'lime', 'macos'] as const
+export const SHAPES = ['landscape', 'portrait', 'square'] as const
+export type Shape = (typeof SHAPES)[number]
+
+export const SIZES: Record<Shape, { width: number; height: number }> = {
+  landscape: { width: 1920, height: 1080 },
+  portrait: { width: 1080, height: 1920 },
+  square: { width: 1080, height: 1080 },
+}
+
+export const CURSORS = ['black', 'pink', 'lime', 'macos', 'touch'] as const
 
 export type Hex = `#${string}`
 
@@ -155,6 +164,7 @@ export interface AppWindow {
 export interface Config {
   mode: 'ask' | 'just_do_it'
   backdrop: Backdrop
+  shape?: Shape | undefined
   display: Display
   window: AppWindow
   cursor: Cursor
@@ -172,14 +182,22 @@ const config: z.ZodType<Config> = z.strictObject({
     .describe(
       "What the app is framed on in the video: one in library/backdrops, a hex colour, or a path to a picture of the project's own (.jpg, .png or .webp).",
     ),
+  shape: z
+    .enum(SHAPES)
+    .default('landscape')
+    .describe(
+      "The video's shape: landscape (1920x1080), portrait (1080x1920, for a phone's app or a social post) or square (1080x1080).",
+    ),
   display: z
     .enum(DISPLAYS)
     .default('none')
-    .describe('How the app is shown: none, on the backdrop as it is, or in a browser window.'),
+    .describe(
+      'How the app is shown: none, on the backdrop as it is, in a browser window, or in a phone.',
+    ),
   cursor: cursorSchema
     .default({ style: 'black', size: 1 })
     .describe(
-      'The cursor in the video: its style (the rounded arrow in black, pink or lime, or in any hex colour like "#8fd3ff", macos, or a path to an .svg of the project\'s own, with its "tip" as [x, y] in it) and size (1 is its own size, 1.5 half as big again), and optionally a label shown beside it, like "Agent". A style alone is fine: "macos".',
+      'The cursor in the video: its style (the rounded arrow in black, pink or lime, or in any hex colour like "#8fd3ff", macos, touch, the dot a finger leaves on a phone, or a path to an .svg of the project\'s own, with its "tip" as [x, y] in it) and size (1 is its own size, 1.5 half as big again), and optionally a label shown beside it, like "Agent". A style alone is fine: "macos".',
     ),
   sound: soundSchema
     .default(true)
@@ -203,7 +221,7 @@ const config: z.ZodType<Config> = z.strictObject({
     })
     .optional()
     .describe(
-      "Each scene's cover, if the film has scenes: a path to an HTML file of the project's own, put over the backdrop on the 1920x1080 frame, with {{title}} and {{subtitle}} filled in from the scene. Animate it with CSS only. Library's default when left out.",
+      "Each scene's cover, if the film has scenes: a path to an HTML file of the project's own, put over the backdrop on the whole frame (1920x1080, or as its shape is), with {{title}} and {{subtitle}} filled in from the scene. Animate it with CSS only. Library's default when left out.",
     ),
   voice: voiceSchema
     .default({ provider: 'elevenlabs', voice: JESSICA })
@@ -216,11 +234,11 @@ const config: z.ZodType<Config> = z.strictObject({
       height: z.number().int().min(600).max(1600).default(900),
       fill: fillSchema.default(0.92),
       x: z.number().int().min(-1920).max(1920).optional(),
-      y: z.number().int().min(-1080).max(1080).optional(),
+      y: z.number().int().min(-1920).max(1920).optional(),
     })
     .default({ width: 1600, height: 900, fill: 0.92 })
     .describe(
-      "The app's window: its width and height in the browser (changing them needs a new shoot), and how much of the video it fills, 0.5 to 1, and optionally where its top left corner sits in the 1920x1080 video as x and y (centred when left out; it may hang off the edges, down to -1920 and -1080). A re-cut is enough for fill, x and y.",
+      "The app's window: its width and height in the browser (changing them needs a new shoot), and how much of the video it fills, 0.5 to 1, and optionally where its top left corner sits in the video as x and y (centred when left out; it may hang off the edges). A phone's app is the size of its own screen, so only fill, x and y are used for it. A re-cut is enough for fill, x and y.",
     ),
   keep: z
     .number()
@@ -244,6 +262,7 @@ export const CONFIG_FILE: string = join(HOME, 'config.json')
 
 export const LOOK_KEYS = [
   'backdrop',
+  'shape',
   'display',
   'window',
   'cursor',
@@ -289,6 +308,13 @@ export async function readRaw(file: string): Promise<Record<string, unknown>> {
   return raw
 }
 
+// How a phone's app is shown unless the look says otherwise: in a phone, with a finger's dot.
+export async function phoneLook(lookFile: string): Promise<void> {
+  const raw = lookToRaw(await readConfig(lookFile))
+  const cursor = { ...(raw.cursor as object), style: 'touch' }
+  await writeFile(lookFile, `${JSON.stringify({ ...raw, display: 'phone', cursor }, null, 2)}\n`)
+}
+
 export function lookToRaw(look: LookSettings): Record<string, unknown> {
   const written = <T>(value: T | ProjectFile): T | string =>
     typeof value === 'object' && value !== null && 'file' in value ? value.file : value
@@ -296,6 +322,7 @@ export function lookToRaw(look: LookSettings): Record<string, unknown> {
   const music = look.music
   return {
     backdrop: written(look.backdrop),
+    shape: look.shape ?? 'landscape',
     display: look.display,
     window: look.window,
     cursor: {

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { CoverStyle } from '../studio/api.ts'
 import { HOLD } from '../studio/time.ts'
 import { isHex, soundSchema, type Sound } from './config.ts'
+import { phonePin, type PhonePin } from './phone/pin.ts'
 import type { Fingerprint } from './similo.ts'
 
 export type Target =
@@ -10,6 +11,7 @@ export type Target =
   | { text: string }
   | { css: string }
   | { locator: string; selector: string; fingerprint: Fingerprint }
+  | { locator: string; phone: PhonePin }
 
 export interface Point {
   x: number
@@ -26,6 +28,7 @@ export type Step = (
       at?: Point | undefined
       double?: boolean | undefined
       right?: boolean | undefined
+      hold?: number | undefined
       modifiers?: Key[] | undefined
     }
   | { fill: Target; text: string }
@@ -33,7 +36,13 @@ export type Step = (
   | { type: string }
   | { press: string }
   | { hover: Target; at?: Point | undefined; seconds?: number | undefined }
-  | { drag: Target; at?: Point | undefined; to: Target; toAt?: Point | undefined }
+  | {
+      drag: Target
+      at?: Point | undefined
+      to: Target
+      toAt?: Point | undefined
+      hold?: number | undefined
+    }
   | { scroll: 'up' | 'down'; in?: Target | undefined; pixels?: number | undefined }
   | { upload: string; into?: Target | undefined }
   | { wait: { text: string; gone?: boolean | undefined } | number }
@@ -112,6 +121,7 @@ const target: z.ZodType<Target> = z.union([
   z.strictObject({ text: z.string() }),
   z.strictObject({ css: z.string() }),
   z.strictObject({ locator: z.string(), selector: z.string(), fingerprint }),
+  z.strictObject({ locator: z.string(), phone: phonePin }),
 ])
 
 const note = z.string().optional()
@@ -132,6 +142,8 @@ const highlight = z
 
 const point = z.strictObject({ x: z.number(), y: z.number() }).optional()
 
+const hold = z.number().positive().max(10).optional()
+
 const part = { from: z.number().min(0).optional(), to: z.number().positive().optional() }
 const by = z.number().gt(1).max(16)
 const cut = z.union([z.literal(true), z.strictObject(part)]).optional()
@@ -148,6 +160,7 @@ export const stepSchema: z.ZodType<Step> = z
       at: point,
       double: z.boolean().optional(),
       right: z.boolean().optional(),
+      hold,
       modifiers: z.array(z.enum(KEYS)).optional(),
       ...common,
     }),
@@ -161,7 +174,7 @@ export const stepSchema: z.ZodType<Step> = z
       seconds: z.number().positive().optional(),
       ...common,
     }),
-    z.strictObject({ drag: target, at: point, to: target, toAt: point, ...common }),
+    z.strictObject({ drag: target, at: point, to: target, toAt: point, hold, ...common }),
     z.strictObject({
       scroll: z.enum(['up', 'down']),
       in: target.optional(),
@@ -216,7 +229,7 @@ export async function readJson(path: string): Promise<unknown> {
   }
 }
 
-const LOOK = ['backdrop', 'display', 'window', 'cursor', 'sound', 'music', 'voice']
+const LOOK = ['backdrop', 'shape', 'display', 'window', 'cursor', 'sound', 'music', 'voice']
 
 type Json = Record<string, unknown>
 
@@ -302,7 +315,13 @@ export function describeStep(step: Step): string {
 function say(step: Step): string {
   if ('visit' in step) return `visit ${step.visit}`
   if ('click' in step) {
-    const how = step.right ? 'right-click' : step.double ? 'double-click' : 'click'
+    const how = step.right
+      ? 'right-click'
+      : step.double
+        ? 'double-click'
+        : step.hold
+          ? 'press and hold'
+          : 'click'
     const held = step.modifiers?.length ? ` holding ${step.modifiers.join('+')}` : ''
     return `${how} ${of(step.click)}${held}`
   }

@@ -1,7 +1,7 @@
 import pkg from '../package.json' with { type: 'json' }
 
 export const version: string = pkg.version
-export { CONFIG_FILE, lookToRaw, readConfig } from './config.ts'
+export { CONFIG_FILE, lookToRaw, phoneLook, readConfig } from './config.ts'
 export { cut, prepare, readFootage, videoLength } from './cut/cut.ts'
 export { clearPlan, planEdit, shownEdits, toTake, toVideo, writePlan } from './cut/edits.ts'
 export { review } from './review.ts'

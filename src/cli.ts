@@ -35,6 +35,7 @@ import {
   latestTake,
   listVideos,
   lookToRaw,
+  phoneLook,
   newRun,
   newVideo,
   pruneRuns,
@@ -52,6 +53,7 @@ import {
   version,
   type Footage,
 } from './index.ts'
+import { isPhone } from './phone/app.ts'
 import { stepsName } from '../studio/steps.ts'
 
 const USAGE = `product-demo-agent-toolkit ${version}
@@ -67,9 +69,10 @@ const USAGE = `product-demo-agent-toolkit ${version}
 2. Explore the app, off camera, to learn it and find the path. Every action is logged, pinned.
    Name an element by its ref from look (@e12), or by a point on look's screenshot (640,320):
   product-demo-agent-toolkit explore <video> <url>  Open the app in a background browser and show the screen
+  product-demo-agent-toolkit explore <video> ios://<bundle id>   Or an iPhone app, in the simulator that's running it
   product-demo-agent-toolkit look <video> [--all]   What's on screen as an accessibility tree with refs, and a screenshot
   product-demo-agent-toolkit handles <video>        The small grab handles on screen (resize, rotate, sliders) and where they are
-  product-demo-agent-toolkit click <video> <el> [--double] [--right] [--with Shift+Meta] [--at 0.9,0.5]
+  product-demo-agent-toolkit click <video> <el> [--double] [--right] [--hold 1] [--with Shift+Meta] [--at 0.9,0.5]
   product-demo-agent-toolkit fill <video> <el> "text"     Click into a field and type, replacing what's there
   product-demo-agent-toolkit select <video> <el> "option" Choose an option in a native <select>
   product-demo-agent-toolkit type <video> "text"    Type where the caret is, like "@Sam" to open a mention menu
@@ -105,8 +108,8 @@ Set up, once: product-demo-agent-toolkit setup   Install the command for good, a
 
 Everything is kept in ~/.product-demo. Its config.json is the default look for new videos (each video copies it into its own
 look.json, which the studio changes): backdrop (sky, any of the 22 in library/backdrops, a hex, or a path to your own .jpg/.png/.webp),
-display (none | browser), window ({ width, height, fill }, default 1600x900 filling 0.92 of the video),
-cursor (black | pink | lime | macos | a hex | a path to your own .svg, or { style, size, label, tip }), sound (true | false | { click }, default true),
+shape (landscape | portrait | square), display (none | browser | phone), window ({ width, height, fill }, default 1600x900 filling 0.92 of the video),
+cursor (black | pink | lime | macos | touch | a hex | a path to your own .svg, or { style, size, label, tip }), sound (true | false | { click }, default true),
 music (false | lofi | a path to an audio file, or { track, volume }, default false).
 It also holds what every video shares: mode (just_do_it | ask), voice, keep (rehearsals and takes kept per video, default 5),
 review (cut also makes the review image, default false).`
@@ -216,7 +219,10 @@ try {
     }
   } else if (command === 'explore' && input && args[1]) {
     const video = await videoNamed(input)
-    exploreIn(filesOf(video).explore)
+    const { explore: dir, look } = filesOf(video)
+    // Only before it's first explored: after that, how it looks is the user's.
+    if (isPhone(args[1]) && !existsSync(dir)) await phoneLook(look)
+    exploreIn(dir)
     console.log(await explore(args[1]))
   } else if (command && EXPLORE.has(command)) {
     const video = await videoNamed(args[0])

@@ -46,10 +46,10 @@ So we built a toolkit to address these issues and much more.
 As well as:
 
 - Background music that doesn't put your audience to sleep.
-- Frames (browser, rounded borders).
+- Frames (browser, phone, rounded borders).
 - Cursor movement that feels like a real human.
 - Real clicking & typing sounds.
-- 1080p at 60fps.
+- 1080p at 60fps, in landscape, portrait or square.
 
 ## Studio
 
@@ -62,6 +62,17 @@ You can also chat with your own local agent and see the changes it makes to the 
 time.
 
 Your agent opens it for you, or open it yourself with `product-demo-agent-toolkit studio <video>`.
+
+## iPhone apps
+
+Your agent can film an iPhone app too, as it runs in the iOS Simulator. Open the simulator with
+your app in it, then ask:
+
+> Make me a demo video of my iPhone app, showing how to add a customer.
+
+It taps, swipes and types the way a person would, and the video shows it in a phone, with a dot
+where the finger is. Ask for it in portrait for a social post. It needs a Mac with Xcode 16 or
+later, and nothing added to your app.
 
 ## Customizable Config
 
@@ -78,18 +89,19 @@ For example:
 }
 ```
 
-| Setting    | Default                                          | Takes                                                                                                                                                                                                      |
-| ---------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `backdrop` | `"sky"`                                          | One of our 22 backdrops by name (your agent knows them), a hex colour like `"#f4f1ea"`, or your own `.jpg`, `.png` or `.webp`.                                                                             |
-| `display`  | `"none"`                                         | `"none"`, the app on the backdrop as it is, or `"browser"`, in a browser window with an address bar.                                                                                                       |
-| `window`   | `{ "width": 1600, "height": 900, "fill": 0.92 }` | The app's size in the browser, how much of the video it fills, and optionally `x` and `y`: its top-left corner in the 1920×1080 video (centred when left out; negative or past the edge lets it hang off). |
-| `cursor`   | `"black"`                                        | `"black"`, `"pink"`, `"lime"`, `"macos"`, a hex colour, or your own `.svg`. Or an object: `style`, `size` (0.5 to 3), `label`, and `tip` (`[x, y]`, for your own SVG).                                     |
-| `sound`    | `true`                                           | Click and typing sounds: `true`, `false`, or `{ "click": true, "typing": false }`.                                                                                                                         |
-| `music`    | `false`                                          | `"lofi"`, your own `.mp3`, `.m4a`, `.aac`, `.wav`, `.ogg` or `.flac`, or `{ "track": "lofi", "volume": 0.4 }` (0.25 by default). Looped if the video runs longer, faded out at the end.                    |
-| `voice`    | Jessica, from ElevenLabs                         | Who speaks the voiceover: `{ "provider": "elevenlabs", "voice": "<voice id>" }`, and optionally a `"model"`.                                                                                               |
-| `mode`     | `"just_do_it"`                                   | When something is unclear, make the best choice and note it. `"ask"` stops and asks instead.                                                                                                               |
-| `keep`     | `5`                                              | How many rehearsals and takes of each video to keep.                                                                                                                                                       |
-| `review`   | `false`                                          | Whether `cut` also makes the review image.                                                                                                                                                                 |
+| Setting    | Default                                          | Takes                                                                                                                                                                                                                             |
+| ---------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backdrop` | `"sky"`                                          | One of our 22 backdrops by name (your agent knows them), a hex colour like `"#f4f1ea"`, or your own `.jpg`, `.png` or `.webp`.                                                                                                    |
+| `shape`    | `"landscape"`                                    | `"landscape"` (1920×1080), `"portrait"` (1080×1920) or `"square"` (1080×1080).                                                                                                                                                    |
+| `display`  | `"none"`                                         | `"none"`, the app on the backdrop as it is, `"browser"`, in a browser window with an address bar, or `"phone"`, in a phone (the default for an iPhone app).                                                                       |
+| `window`   | `{ "width": 1600, "height": 900, "fill": 0.92 }` | The app's size in the browser, how much of the video it fills, and optionally `x` and `y`: its top-left corner in the video (centred when left out; negative or past the edge lets it hang off).                                  |
+| `cursor`   | `"black"`                                        | `"black"`, `"pink"`, `"lime"`, `"macos"`, `"touch"` (a finger's dot, the default for an iPhone app), a hex colour, or your own `.svg`. Or an object: `style`, `size` (0.5 to 3), `label`, and `tip` (`[x, y]`, for your own SVG). |
+| `sound`    | `true`                                           | Click and typing sounds: `true`, `false`, or `{ "click": true, "typing": false }`.                                                                                                                                                |
+| `music`    | `false`                                          | `"lofi"`, your own `.mp3`, `.m4a`, `.aac`, `.wav`, `.ogg` or `.flac`, or `{ "track": "lofi", "volume": 0.4 }` (0.25 by default). Looped if the video runs longer, faded out at the end.                                           |
+| `voice`    | Jessica, from ElevenLabs                         | Who speaks the voiceover: `{ "provider": "elevenlabs", "voice": "<voice id>" }`, and optionally a `"model"`.                                                                                                                      |
+| `mode`     | `"just_do_it"`                                   | When something is unclear, make the best choice and note it. `"ask"` stops and asks instead.                                                                                                                                      |
+| `keep`     | `5`                                              | How many rehearsals and takes of each video to keep.                                                                                                                                                                              |
+| `review`   | `false`                                          | Whether `cut` also makes the review image.                                                                                                                                                                                        |
 
 Each video is a folder of its own in `~/.product-demo/videos`, named by a short id, with its
 film, its takes, its cut and its studio chat. It takes a copy of the default look into its own
@@ -113,7 +125,6 @@ And much more.
 
 - Support for Safari and Firefox (currently only Chrome)
 - More tasteful defaults
-- Support for mobile product demos
 
 ## For AI agents
 

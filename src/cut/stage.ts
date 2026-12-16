@@ -1,11 +1,13 @@
 import { readFile } from 'node:fs/promises'
 import { extname, resolve, sep } from 'node:path'
 import type { Browser, Page } from 'playwright-core'
-import { isHex, type Config, type CURSORS, type ProjectFile } from '../config.ts'
+import { isHex, SIZES, type Config, type CURSORS, type ProjectFile } from '../config.ts'
 import type { Footage } from '../perform.ts'
+import type { Device } from '../performer.ts'
 import type { Highlighted, ShownCover, StageData } from '../../studio/api.ts'
 
-export const CANVAS = { width: 1920, height: 1080 }
+export const canvasOf = (look: Pick<Config, 'shape'>): { width: number; height: number } =>
+  SIZES[look.shape ?? 'landscape']
 const ORIGIN = 'https://stage.product-demo'
 interface CursorLook {
   file: string | URL
@@ -48,6 +50,14 @@ const CURSOR_LOOKS: Record<(typeof CURSORS)[number], CursorLook> = {
     tip: [1.875, 1.875],
     colour: '#000000',
     label: { x: 24, y: 26, text: '#ffffff' },
+  },
+  touch: {
+    file: library('cursors/touch.svg'),
+    width: 40,
+    height: 40,
+    tip: [20, 20],
+    colour: '#111111',
+    label: { x: 44, y: 11.75, text: '#ffffff' },
   },
 }
 
@@ -109,7 +119,7 @@ function cursorLook(style: Exclude<Config['cursor']['style'], object>): CursorLo
 
 export type { Highlighted }
 
-export type Look = Pick<Config, 'backdrop' | 'cursor' | 'display' | 'window' | 'cover'>
+export type Look = Pick<Config, 'backdrop' | 'shape' | 'cursor' | 'display' | 'window' | 'cover'>
 
 export type StageFiles = (
   path: string,
@@ -138,6 +148,9 @@ export function stageFiles(
     frames: footage.frames.map(time),
     pointer: footage.pointer.map(time),
     clicks: footage.clicks.map(time),
+    ...(footage.touches
+      ? { touches: footage.touches.map((t) => ({ from: t.from - start, to: t.to - start })) }
+      : {}),
     highlights: highlights.map((h) => ({ ...h, at: h.at - start, until: h.until - start })),
     addresses: (footage.addresses ?? []).map((a) => ({ at: a.at - start, label: label(a.url) })),
     title,
@@ -166,6 +179,7 @@ export function stageFiles(
           now,
           extra + (await coversHtml(covers, background, now.cover)),
           view,
+          footage.device,
         ),
       }
     }
@@ -208,7 +222,7 @@ export async function openStage(
     covers,
     extra,
   )
-  const page = await browser.newPage({ viewport: CANVAS, deviceScaleFactor: 1 })
+  const page = await browser.newPage({ viewport: canvasOf(look), deviceScaleFactor: 1 })
   await page.route(`${ORIGIN}/**`, async (route) => {
     const file = await files(new URL(route.request().url()).pathname)
     if (!file) return route.fulfill({ status: 404 })
@@ -277,16 +291,20 @@ ${icon(80, '<rect x="3" y="6" width="9" height="9" rx="2"/><path d="M6 3h7a2 2 0
 }
 
 const BAR = 46
+// A phone's, in points of its screen.
+const BEZEL = 11
 const RIM = 10
 
 function html(
   data: StageData,
   cursor: { look: CursorLook; svg: string },
   background: string,
-  look: { cursor: Config['cursor']; display: Config['display']; window: Config['window'] },
+  look: Look,
   extra: string,
   view: { width: number; height: number },
+  device: Device | undefined,
 ): string {
+  const CANVAS = canvasOf(look)
   const browser = look.display === 'browser'
   const arrow = cursor.svg
   const own = cursor.look
@@ -299,27 +317,32 @@ function html(
   const k = look.cursor.size
   const label = look.cursor.label ? `<div id="label">${escape(look.cursor.label)}</div>` : ''
   const { width: W, height: H } = view
-  const chrome = browser ? { x: RIM * 2, y: BAR + RIM } : { x: 0, y: 0 }
+  const phone = look.display === 'phone'
   const fill = look.window.fill
+  // A phone's bezel grows with its screen; a browser's bar is the same on any size of window.
+  const edge = phone ? BEZEL * 2 : 0
+  const bar = browser ? { x: RIM * 2, y: BAR + RIM } : { x: 0, y: 0 }
+  // A phone's screen is recorded at its own pixels, two or three to each of its points.
   const s = Math.min(
-    (CANVAS.width * fill - chrome.x) / W,
-    (CANVAS.height * fill - chrome.y) / H,
-    1.25,
+    (CANVAS.width * fill - bar.x) / (W + edge),
+    (CANVAS.height * fill - bar.y) / (H + edge),
+    1.25 * (device?.scale ?? 1),
   )
+  const bezel = phone ? BEZEL * s : 0
+  const side = browser ? RIM : bezel
+  const top = browser ? BAR : bezel
   const { x, y } = look.window
   const app = {
-    x: x === undefined ? (CANVAS.width - W * s) / 2 : x + (browser ? RIM : 0),
-    y:
-      y === undefined
-        ? (CANVAS.height - H * s + (browser ? BAR - RIM : 0)) / 2
-        : y + (browser ? BAR : 0),
+    x: x === undefined ? (CANVAS.width - W * s) / 2 : x + side,
+    y: y === undefined ? (CANVAS.height - H * s + top - side) / 2 : y + top,
   }
   const glass = {
-    x: app.x - RIM,
-    y: app.y - BAR,
-    width: W * s + RIM * 2,
-    height: H * s + BAR + RIM,
+    x: app.x - side,
+    y: app.y - top,
+    width: W * s + side * 2,
+    height: H * s + top + side,
   }
+  const corner = device || phone ? (device?.radius ?? 48) * s : browser ? 10 : 14
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 html, body { margin: 0; width: ${CANVAS.width}px; height: ${CANVAS.height}px; overflow: hidden; }
 body { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif; }
@@ -327,13 +350,16 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans
 #window {
   position: absolute; left: ${app.x}px; top: ${app.y}px;
   width: ${W}px; height: ${H}px; transform: scale(${s}); transform-origin: 0 0;
-  border-radius: ${(browser ? 10 : 14) / s}px; overflow: hidden; background: #fff;
-  box-shadow: ${browser ? '0 1px 6px rgb(20 20 50 / 0.10)' : '0 30px 80px rgb(20 20 60 / 0.28), 0 6px 18px rgb(20 20 60 / 0.16)'};
+  border-radius: ${corner / s}px; overflow: hidden; background: #fff;
+  box-shadow: ${phone ? 'none' : browser ? '0 1px 6px rgb(20 20 50 / 0.10)' : '0 30px 80px rgb(20 20 60 / 0.28), 0 6px 18px rgb(20 20 60 / 0.16)'};
 }
 #glass {
   position: absolute; left: ${glass.x}px; top: ${glass.y}px; width: ${glass.width}px; height: ${glass.height}px;
   border-radius: 16px; overflow: hidden; box-shadow: 0 30px 70px rgb(40 30 80 / .18), 0 0 0 0.5px rgb(30 30 60 / .12);
 }
+#glass.phone { border-radius: ${corner + bezel}px; background: #0b0b0d; overflow: visible;
+  box-shadow: 0 0 0 ${bezel * 0.22}px #3b3c42, 0 0 0 ${bezel * 0.3}px #85868e, 0 40px 90px rgb(20 20 60 / .34), 0 10px 26px rgb(20 20 60 / .2); }
+#glass.phone::after { display: none; }
 #frost { position: absolute; left: ${-glass.x}px; top: ${-glass.y}px; width: ${CANVAS.width}px; height: ${CANVAS.height}px;
   background: ${background}; filter: blur(28px) saturate(1.3); }
 #glass::after { content: ''; position: absolute; inset: 0; background: rgb(255 255 255 / .52); }
@@ -372,7 +398,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans
 }
 </style></head><body>
 <div id="backdrop"></div>
-${browser ? toolbar() : ''}
+${browser ? toolbar() : phone ? '<div id="glass" class="phone"></div>' : ''}
 <div id="window"><div id="camera"><img id="shot" alt=""><div id="highlight"></div><div id="dim"></div><div id="lift"><img alt=""></div><div id="cursor">${arrow}${label}</div></div></div>
 <script>
 const data = ${JSON.stringify(data)};
@@ -387,6 +413,11 @@ const pop = (k) => 1 + 2.70158 * (k - 1) ** 3 + 1.70158 * (k - 1) ** 2;
 const W = ${W}, H = ${H};
 const ease = (k) => (k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2);
 
+const EDGE = 5;
+const inset = ([x, y, w, h]) => {
+  const left = Math.max(EDGE + 8, x), right = Math.min(W - EDGE - 8, x + w);
+  return [left, y, right - left, h];
+};
 const highlightAt = async (t, rest) => {
   const h = data.highlights.find((h) => t >= h.at && t < h.until);
   if (!h) {
@@ -394,7 +425,7 @@ const highlightAt = async (t, rest) => {
     camera.style.transform = '';
     return;
   }
-  const [x, y, w, h2] = h.box;
+  const [x, y, w, h2] = data.touches ? inset(h.box) : h.box;
   const since = t - h.at, left = h.until - t;
   const inOut = Math.min(0.8, (h.until - h.at) / 3);
   const e = ease(Math.min(1, since / inOut, left / inOut));
@@ -417,6 +448,7 @@ const highlightAt = async (t, rest) => {
     const px = rest.x + (cx + rx * Math.sin(a) - rest.x) * on;
     const py = rest.y + (cy - ry * Math.cos(a) - rest.y) * on;
     cursor.style.transform = 'translate(' + px + 'px,' + py + 'px)';
+    if (data.touches) cursor.style.opacity = on;
     return;
   }
   if (h.style === 'box') {
@@ -433,7 +465,13 @@ const highlightAt = async (t, rest) => {
     await lens.decode().catch(() => {});
   }
   const grow = Math.min(pop(Math.min(1, since / 0.45)), ease(Math.min(1, left / 0.3)));
-  lift.style.transform = 'scale(' + (1 + 0.22 * grow) + ')';
+  // A phone's rows are as wide as its screen, so what's lifted only grows as far as the edges.
+  const wide = w + pad * 2;
+  const room = data.touches ? Math.max(0, Math.min(0.22, (W - EDGE * 2) / wide - 1)) : 0.22;
+  const by = 1 + room * grow;
+  const out = (wide * by) / 2, mid = x + w / 2;
+  const slide = data.touches ? Math.max(EDGE + out, Math.min(W - EDGE - out, mid)) - mid : 0;
+  lift.style.transform = 'translateX(' + slide + 'px) scale(' + by + ')';
   lift.style.opacity = Math.min(1, since / 0.1, left / 0.2);
   dim.style.opacity = 0.35 * e;
   box.style.opacity = 0;
@@ -468,6 +506,10 @@ window.stage = {
       const x = b ? a.x + (b.x - a.x) * k : a.x, y = b ? a.y + (b.y - a.y) * k : a.y;
       cursor.style.transform = 'translate(' + x + 'px,' + y + 'px)';
       rest = { x, y };
+    }
+    if (data.touches) {
+      const on = Math.max(0, ...data.touches.map((d) => Math.min(1, (t - d.from) / 0.18, (d.to - t) / 0.18)));
+      cursor.style.opacity = on;
     }
     await highlightAt(t, rest);
     const click = data.clicks[lastBy(data.clicks, t)];
