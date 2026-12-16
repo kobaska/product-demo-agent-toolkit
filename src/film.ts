@@ -36,6 +36,7 @@ export type Step = (
   | { type: string }
   | { press: string }
   | { hover: Target; at?: Point | undefined; seconds?: number | undefined }
+  | { draw: Target; strokes: Point[][] }
   | {
       drag: Target
       at?: Point | undefined
@@ -75,6 +76,7 @@ export function stepTarget(step: Step): Target | undefined {
   if ('select' in step) return step.select
   if ('hover' in step) return step.hover
   if ('drag' in step) return step.to
+  if ('draw' in step) return step.draw
   if ('scroll' in step) return step.in
   if ('upload' in step) return step.into
   return undefined
@@ -172,6 +174,11 @@ export const stepSchema: z.ZodType<Step> = z
       hover: target,
       at: point,
       seconds: z.number().positive().optional(),
+      ...common,
+    }),
+    z.strictObject({
+      draw: target,
+      strokes: z.array(z.array(z.strictObject({ x: z.number(), y: z.number() })).min(2)).min(1),
       ...common,
     }),
     z.strictObject({ drag: target, at: point, to: target, toAt: point, hold, ...common }),
@@ -331,6 +338,7 @@ function say(step: Step): string {
   if ('press' in step) return `press ${step.press}`
   if ('hover' in step) return `hover over ${of(step.hover)}`
   if ('drag' in step) return `drag ${of(step.drag)} onto ${of(step.to)}`
+  if ('draw' in step) return `draw on ${of(step.draw)}`
   if ('scroll' in step) return `scroll ${step.scroll}${step.in ? ` in ${of(step.in)}` : ''}`
   if ('upload' in step) return `upload ${step.upload}${step.into ? ` with ${of(step.into)}` : ''}`
   if (typeof step.wait === 'number') return `wait ${step.wait}s`

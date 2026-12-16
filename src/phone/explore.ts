@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { readConfig } from '../config.ts'
 import { describeStep, type Point, type Step, type Target } from '../film.ts'
-import { fractions, type Commands, type Explorer } from '../explore.ts'
+import { fractions, strokesOf, type Commands, type Explorer } from '../explore.ts'
 import { readLog, writeLog } from '../log.ts'
 import { launchBrowser } from '../tools.ts'
 import { Finger } from './finger.ts'
@@ -236,6 +236,11 @@ b{position:absolute;left:-1px;top:-1px;font:600 15px/19px monospace;color:#fff;b
         ...(to.at ? { toAt: to.at } : {}),
         ...(values.hold ? { hold: Number(values.hold) } : {}),
       }
+      return logged(step, `${describeStep(step)}.`)
+    },
+    draw: async ([ref, ...lines]) => {
+      const { target } = await aim(ref)
+      const step: Step = { draw: target, strokes: strokesOf(lines) }
       return logged(step, `${describeStep(step)}.`)
     },
     scroll: async (args) => {

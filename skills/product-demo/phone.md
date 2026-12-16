@@ -43,6 +43,8 @@ If none of those work, have the film use something new each time (another name),
   tall). Anything named by ref is scrolled to by itself.
 - **`drag`** swipes from one thing to another: to pull a sheet down, swipe a row open, move a
   slider. Use `--hold 0.7` for what has to be picked up first, like a row to reorder.
+- **`draw`** draws with a finger, like a signature: `draw <id> @e4 "0.1,0.7 0.2,0.2 0.3,0.7" "0.4,0.4 0.6,0.4"`,
+  a line for each time the finger goes down, through points that are fractions of the element's box.
 - **`press`** has `Enter`, `Backspace`, `Tab`, `Space`, and `Home` for the home screen.
 - **`visit`** opens a link the app answers, whole: `visit <id> acme://orders/12`.
 - **`hover`** touches nothing. Use it to highlight something.

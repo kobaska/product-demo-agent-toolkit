@@ -64,6 +64,11 @@ test('retiming moves what is kept and drops sounds and highlights inside a cut',
   expect(out.keys).toEqual([])
   expect(out.highlights).toEqual([])
   expect(out.end).toBe(127.5)
+  const touches = [
+    { from: 111, to: 112 },
+    { from: 124, to: 128 },
+  ]
+  expect(retime({ ...footage, touches }, [cut, fast]).touches).toEqual([{ from: 116, to: 117 }])
 })
 
 test('a part of the video becomes edits on the steps it spans, read back to the same part', () => {

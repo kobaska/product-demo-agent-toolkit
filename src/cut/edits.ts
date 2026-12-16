@@ -89,6 +89,13 @@ export function retime(footage: Footage, edits: Edit[], holds: Hold[] = []): Foo
     pointer: footage.pointer.map(moved),
     addresses: (footage.addresses ?? []).map(moved),
     clicks: footage.clicks.filter(kept).map(moved),
+    ...(footage.touches
+      ? {
+          touches: footage.touches
+            .map((t) => ({ from: map(t.from), to: map(t.to) }))
+            .filter((t) => t.to > t.from),
+        }
+      : {}),
     keys: (footage.keys ?? []).filter(kept).map((k) => ({ ...moved(k), ...spedUp(k) })),
     lines: (footage.lines ?? []).filter(kept).map(moved),
     highlights: footage.highlights

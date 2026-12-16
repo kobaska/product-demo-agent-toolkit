@@ -12,6 +12,7 @@ import {
   type Step,
   type Target,
 } from './film.ts'
+import { penStrokes } from './draw.ts'
 import { isPhone } from './phone/app.ts'
 import { phonePerformer } from './phone/perform.ts'
 import {
@@ -306,7 +307,8 @@ async function record(page: Page, dir: string, config: Config): Promise<Recordin
 export type Finder = (target: Target) => Promise<Locator>
 
 const pointing = (step: Step | undefined): boolean =>
-  step !== undefined && ['hover', 'click', 'drag', 'fill', 'select'].some((kind) => kind in step)
+  step !== undefined &&
+  ['hover', 'click', 'drag', 'draw', 'fill', 'select'].some((kind) => kind in step)
 
 const TO_KEYBOARD_MS = 600
 
@@ -352,6 +354,8 @@ export async function act(
     const from = await find(step.drag)
     const to = await find(step.to)
     await hand.drag(from, step.at, to, step.toAt, step.hold)
+  } else if ('draw' in step) {
+    await hand.draw(await find(step.draw), step.strokes)
   } else if ('scroll' in step) {
     if (step.in) await hand.reach(await find(step.in))
     const pixels = step.pixels ?? 600
@@ -648,6 +652,28 @@ export class Hand {
     await mouse.move(end.x + 1, end.y)
     await this.move(end.x, end.y)
     await mouse.up()
+    this.onMouse = performance.now()
+  }
+
+  async draw(on: Locator, strokes: Point[][]): Promise<void> {
+    await this.reach(on, strokes[0]?.[0])
+    const box = await on.boundingBox()
+    if (!box) throw new Error('What to draw on has no size on screen.')
+    const placed = strokes.map((stroke) =>
+      stroke.map(({ x, y }) => ({ x: box.x + x * box.width, y: box.y + y * box.height })),
+    )
+    await this.whenZoomed()
+    await this.onTime()
+    const began = performance.now()
+    for (const stroke of penStrokes(placed)) {
+      for (const [i, [x, y, at]] of stroke.entries()) {
+        const early = began + at * 1000 - performance.now()
+        if (early > 0) await this.page.waitForTimeout(early)
+        await this.move(x, y)
+        if (i === 0) await this.page.mouse.down()
+      }
+      await this.page.mouse.up()
+    }
     this.onMouse = performance.now()
   }
 

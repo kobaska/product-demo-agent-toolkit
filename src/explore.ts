@@ -261,6 +261,11 @@ async function exploreBrowser(url: string): Promise<Explorer> {
       }
       return logged(step, `${describeStep(step)}.`, [from, to])
     },
+    draw: async ([ref, ...lines]) => {
+      const on = await target(ref)
+      const step: Step = { draw: on.target, strokes: strokesOf(lines) }
+      return logged(step, `${describeStep(step)}.`, [on])
+    },
     scroll: async (args) => {
       const { values, positionals } = parseArgs({
         args,
@@ -457,6 +462,15 @@ export function fractions(at: string): Point {
   if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y))
     throw new Error('--at takes fractions of the element, like 0.9,0.5 for near its right edge.')
   return { x, y }
+}
+
+export function strokesOf(lines: string[]): Point[][] {
+  const strokes = lines.map((line) => line.trim().split(/\s+/).map(fractions))
+  if (!strokes.length || strokes.some((stroke) => stroke.length < 2))
+    throw new Error(
+      'Usage: product-demo-agent-toolkit draw <ref> "0.1,0.6 0.2,0.3 0.3,0.7", a line for each time the pen goes down.',
+    )
+  return strokes
 }
 
 function keys(held: string | undefined): Key[] {

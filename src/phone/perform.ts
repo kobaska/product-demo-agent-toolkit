@@ -130,8 +130,14 @@ export async function actOnPhone(
   if ('visit' in step) {
     await finger.onTime()
     await phone.openUrl(step.visit)
-    const ask = (await phone.tree(true)).find((node) => node.type === 9 && node.label === 'Open')
-    if (ask) await finger.tap(middle(ask))
+    // iOS asks the first time, a moment after the link is opened.
+    const until = performance.now() + 1500
+    for (;;) {
+      const ask = (await phone.tree(true)).find((n) => n.type === 9 && n.label === 'Open')
+      if (ask) await finger.tap(middle(ask))
+      if (ask || performance.now() > until) break
+      await sleep(150)
+    }
   } else if ('click' in step) {
     const node = await find(step.click)
     await finger.tap(within(node, step.at), {
@@ -155,6 +161,9 @@ export async function actOnPhone(
     const from = within(await find(step.drag), step.at)
     const to = within(await find(step.to), step.toAt)
     await finger.swipe(from, to, { hold: step.hold ?? 0.1 })
+  } else if ('draw' in step) {
+    const on = await find(step.draw)
+    await finger.draw(step.strokes.map((stroke) => stroke.map((point) => within(on, point))))
   } else if ('scroll' in step) {
     const pane = step.in && (await find(step.in))
     const pixels = step.pixels ?? 400

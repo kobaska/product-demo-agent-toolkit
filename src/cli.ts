@@ -79,6 +79,7 @@ const USAGE = `product-demo-agent-toolkit ${version}
   product-demo-agent-toolkit press <video> <key>    Press a key, like Enter or Meta+K
   product-demo-agent-toolkit hover <video> <el> [--for 2] Rest the pointer on an element, to show it or open what it reveals
   product-demo-agent-toolkit drag <video> <el> <el> [--at x,y] [--to-at x,y]
+  product-demo-agent-toolkit draw <video> <el> "0.1,0.6 0.2,0.3 0.3,0.7" ["…"]   Draw on it, like a signature: a line through points on its box
   product-demo-agent-toolkit scroll <video> up|down [--in <el>] [--by 600]
   product-demo-agent-toolkit upload <video> <file> [<el>] Upload a file through the control that opens the picker
   product-demo-agent-toolkit visit <video> <path>
@@ -126,6 +127,7 @@ const EXPLORE = new Set([
   'press',
   'hover',
   'drag',
+  'draw',
   'scroll',
   'upload',
   'visit',
