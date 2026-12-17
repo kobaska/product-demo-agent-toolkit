@@ -15,6 +15,7 @@ import { logFile, readLog, startLog, useLogDir, writeLog } from './log.ts'
 import { act, find, Hand, type Finder } from './perform.ts'
 import { watch } from './settle.ts'
 import { fingerprint } from './similo.ts'
+import { savedSignIn } from './signin.ts'
 import { launchBrowser } from './tools.ts'
 
 let DIR = ''
@@ -99,7 +100,7 @@ async function exploreBrowser(url: string): Promise<Explorer> {
   const config = await readConfig()
   const browser = await launchBrowser()
   const viewport = { width: config.window.width, height: config.window.height }
-  let page = await browser.newPage({ viewport })
+  let page = await browser.newPage({ viewport, ...savedSignIn(url) })
   let settler = watch(page)
   let hand = new Hand(page, true)
   await page.goto(url)
@@ -319,7 +320,7 @@ async function exploreBrowser(url: string): Promise<Explorer> {
       last.undone = true
       await writeLog(log)
       await page.close()
-      page = await browser.newPage({ viewport })
+      page = await browser.newPage({ viewport, ...savedSignIn(url) })
       settler = watch(page)
       hand = new Hand(page, true)
       await page.goto(url)

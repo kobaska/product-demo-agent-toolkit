@@ -38,3 +38,4 @@ export {
   type StudioMessage,
 } from './studio-server.ts'
 export { speakLines, wordAt, type Spoken } from './voice.ts'
+export { forgetSignIn, signIn } from './signin.ts'

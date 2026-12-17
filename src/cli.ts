@@ -18,6 +18,8 @@ import {
   installSkills,
   installedSkills,
   setup,
+  forgetSignIn,
+  signIn,
   loadKeys,
   readSecret,
   saveKey,
@@ -61,6 +63,7 @@ const USAGE = `product-demo-agent-toolkit ${version}
 0. Get ready, and see what's missing (run it first):
   product-demo-agent-toolkit init
   product-demo-agent-toolkit key elevenlabs         Save a voice provider's key (asks for it, hidden, or reads it piped in)
+  product-demo-agent-toolkit signin <url> [--forget]   Sign in to a web app once, by hand, and every run there starts signed in
 
 1. Start a video. It gets a short id: every command after this one starts with it.
   product-demo-agent-toolkit new "<title>" [--session name]   Its title, or else the session's name
@@ -153,6 +156,7 @@ const parsed = (() => {
         stop: { type: 'boolean' },
         clear: { type: 'boolean' },
         serve: { type: 'boolean' },
+        forget: { type: 'boolean' },
       },
     })
   } catch (error) {
@@ -395,6 +399,8 @@ try {
       )
     const key = await readSecret(`Paste your ${input} key (it won't show): `)
     console.log(await saveKey(input, key))
+  } else if (command === 'signin' && input) {
+    console.log(await (values.forget ? forgetSignIn(input) : signIn(input)))
   } else if (command === 'setup') {
     for (const line of await setup()) console.log(line)
   } else if (command === 'skills') {

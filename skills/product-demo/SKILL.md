@@ -61,6 +61,7 @@ This is where you work out what to do, so mistakes are fine. Wander, take wrong 
 - `look` shows only what's on screen, and says how much is above and below. Scroll to see more, or use `look --all` for the whole page.
 - Actions (`click`, `fill` and the rest) print their step number but not the screen. Run `look` after them to see what happened.
 - Look at the screenshot `look` saves whenever the tree doesn't explain the screen: icon buttons, canvases, anything that seems wrong. Refs are drawn on it.
+- If the app needs signing in to, don't film it or type the user's password. Run `product-demo-agent-toolkit signin <url>` in the background and ask the user to sign in in the window it opens, then close it. From then on every run at that address starts signed in, so it's once per app. What's saved is a live sign-in, kept on this machine in `~/.product-demo/signins/`: `signin <url> --forget` removes it.
 - Keep notes as you go, in the log: `"notes"` at the top for what you learn about the app and what the demo should do, and a `"note"` on any step's `step` worth remembering. Note what you learn, not just what you did: which control is the real one, what's fragile, and what changes between runs (counts, banners, the order of results). The log is read back before every action, so your edits are kept. Keep it valid JSON: an action won't run on a log that doesn't parse.
 
 ### An iPhone app

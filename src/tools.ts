@@ -13,14 +13,18 @@ export async function launchBrowser(): Promise<Browser> {
     return await chromium.launch()
   } catch (error) {
     if (!String(error).includes("Executable doesn't exist")) throw error
-    console.error('Downloading Chromium (once)…')
-    const cli = join(
-      dirname(createRequire(import.meta.url).resolve('playwright-core/package.json')),
-      'cli.js',
-    )
-    await run(process.execPath, [cli, 'install', 'chromium-headless-shell'])
+    await installBrowser('chromium-headless-shell')
     return chromium.launch()
   }
+}
+
+export async function installBrowser(build: string): Promise<void> {
+  console.error('Downloading Chromium (once)…')
+  const cli = join(
+    dirname(createRequire(import.meta.url).resolve('playwright-core/package.json')),
+    'cli.js',
+  )
+  await run(process.execPath, [cli, 'install', build])
 }
 
 // ffmpeg 6.1.1 from github.com/eugeneware/ffmpeg-static, by platform, with each download's sha256.

@@ -102,11 +102,12 @@ export class Finger implements Trace, Cue {
     }
   }
 
-  // A word at a time: XCTest types at one steady rate, and people don't.
+  // A word at a time: XCTest types at one steady rate, and people don't. React Native loses
+  // letters typed much faster than 25 a second into a field it controls.
   async type(text: string): Promise<void> {
     await this.onTime()
     for (const word of text.match(/\S+\s*|\s+/g) ?? []) {
-      const perSecond = this.quick ? 60 : Math.round(10 + Math.random() * 4)
+      const perSecond = this.quick ? 25 : Math.round(10 + Math.random() * 4)
       const { began } = await this.phone.keys(word, perSecond)
       if (this.quick) continue
       for (const [i, key] of [...word].entries())

@@ -24,6 +24,7 @@ import {
 } from './performer.ts'
 import { watch } from './settle.ts'
 import { decide, fingerprint, rank } from './similo.ts'
+import { savedSignIn } from './signin.ts'
 import { launchBrowser } from './tools.ts'
 import { speakLines, wordAt, type Spoken } from './voice.ts'
 
@@ -233,7 +234,10 @@ async function browserPerformer(film: Film, config: Config): Promise<Performer> 
   const browser = await launchBrowser()
   try {
     const { width, height } = config.window
-    const page = await browser.newPage({ viewport: { width, height } })
+    const page = await browser.newPage({
+      viewport: { width, height },
+      ...savedSignIn(film.app),
+    })
     const settler = watch(page)
     const addresses: Trace['addresses'] = []
     page.on('framenavigated', (frame) => {
